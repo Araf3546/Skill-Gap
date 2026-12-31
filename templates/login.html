@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Log in: SkillGap{% endblock %}
+{% block content %}
+<div class="mx-auto" style="max-width: 24rem">
+  <h1 class="h3 mb-3">Log in</h1>
+  <div id="alert"></div>
+  <form id="login-form">
+    <div class="mb-3"><label class="form-label" for="email">Email</label>
+      <input class="form-control" id="email" name="email" type="email" autocomplete="username" required></div>
+    <div class="mb-3"><label class="form-label" for="password">Password</label>
+      <input class="form-control" id="password" name="password" type="password" autocomplete="current-password" required></div>
+    <button class="btn btn-primary w-100" type="submit">Log in</button>
+  </form>
+  <form id="twofa-form" class="d-none">
+    <div class="mb-3"><label class="form-label" for="code">Authenticator code</label>
+      <input class="form-control" id="code" name="code" inputmode="numeric" maxlength="6"
+             autocomplete="one-time-code" required></div>
+    <button class="btn btn-primary w-100" type="submit">Verify</button>
+  </form>
+  <p class="text-muted mt-3 mb-0">No account? <a href="{{ url_for('main.register_page') }}">Sign up</a></p>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const loginForm = document.getElementById('login-form');
+const twoFaForm = document.getElementById('twofa-form');
+const alertBox = document.getElementById('alert');
+
+loginForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearAlert(alertBox);
+  const button = loginForm.querySelector('button[type=submit]');
+  setBusy(button, true, 'Logging in…');
+  try {
+    const result = await api('/auth/login', {
+      method: 'POST',
+      json: { email: loginForm.elements.email.value, password: loginForm.elements.password.value },
+    });
+    if (result.requires_2fa) {
+      loginForm.classList.add('d-none');
+      twoFaForm.classList.remove('d-none');
+      twoFaForm.elements.code.focus();
+      showAlert(alertBox, 'Enter the 6-digit code from your authenticator app.', 'info');
+    } else {
+      window.location.href = '/analyze';
+    }
+  } catch (error) {
+    showAlert(alertBox, error.message);
+  } finally {
+    setBusy(button, false);
+  }
+});
+
+twoFaForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearAlert(alertBox);
+  const button = twoFaForm.querySelector('button[type=submit]');
+  setBusy(button, true, 'Verifying…');
+  try {
+    await api('/auth/verify-2fa', {
+      method: 'POST',
+      json: { code: twoFaForm.elements.code.value },
+    });
+    window.location.href = '/analyze';
+  } catch (error) {
+    showAlert(alertBox, error.message);
+  } finally {
+    setBusy(button, false);
+  }
+});
+</script>
+{% endblock %}

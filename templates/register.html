@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Sign up: SkillGap{% endblock %}
+{% block content %}
+<div class="mx-auto" style="max-width: 24rem">
+  <h1 class="h3 mb-3">Create your account</h1>
+  <div id="alert"></div>
+  <form id="register-form">
+    <div class="mb-3"><label class="form-label" for="email">Email</label>
+      <input class="form-control" id="email" name="email" type="email" autocomplete="username" required></div>
+    <div class="mb-3"><label class="form-label" for="password">Password</label>
+      <input class="form-control" id="password" name="password" type="password" minlength="8" maxlength="72"
+             autocomplete="new-password" required>
+      <div class="form-text">At least 8 characters.</div></div>
+    <div class="mb-3"><label class="form-label" for="name">Name (optional)</label>
+      <input class="form-control" id="name" name="name" maxlength="60" autocomplete="name"></div>
+    <div class="mb-3"><label class="form-label" for="contact">Contact (optional)</label>
+      <input class="form-control" id="contact" name="contact" maxlength="40" autocomplete="tel"></div>
+    <button class="btn btn-primary w-100" type="submit">Sign up</button>
+  </form>
+  <p class="text-muted mt-3 mb-0">Already registered? <a href="{{ url_for('main.login_page') }}">Log in</a></p>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const form = document.getElementById('register-form');
+const alertBox = document.getElementById('alert');
+
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearAlert(alertBox);
+  const button = form.querySelector('button[type=submit]');
+  setBusy(button, true, 'Creating account…');
+  const credentials = { email: form.elements.email.value, password: form.elements.password.value };
+  try {
+    await api('/auth/register', {
+      method: 'POST',
+      json: { ...credentials, name: form.elements.name.value, contact: form.elements.contact.value },
+    });
+    await api('/auth/login', { method: 'POST', json: credentials });
+    window.location.href = '/analyze';
+  } catch (error) {
+    showAlert(alertBox, error.message);
+  } finally {
+    setBusy(button, false);
+  }
+});
+</script>
+{% endblock %}

@@ -1,25 +1,38 @@
-import re
-from pathlib import Path
+import os
+
+import pdfplumber
+
 from src.extraction.skill_extractor import SkillExtractorPipeline
 from src.preprocessing.text_cleaner import TextPreprocessor
 
+MAX_PDF_PAGES = 15
+
+
 class ResumeProcessor:
-    def __init__(self):
-        self.skill_extractor = SkillExtractorPipeline()
+    def __init__(self, skill_extractor=None):
+        self.skill_extractor = skill_extractor or SkillExtractorPipeline()
         self.preprocessor = TextPreprocessor()
     
-    def extract_text_from_pdf(self, pdf_path: str) -> str:
-        """Extract text from PDF"""
-        text = ""
+    def extract_text_from_pdf(self, source) -> str:
+        """Extract text from a path or a seekable file-like object."""
+        parts = []
         try:
-            import pdfplumber
-
-            with pdfplumber.open(pdf_path) as pdf:
-                for page in pdf.pages:
-                    text += page.extract_text() or ""
+            with pdfplumber.open(source) as pdf:
+                for page in pdf.pages[:MAX_PDF_PAGES]:
+                    parts.append(page.extract_text() or "")
         except Exception as e:
             raise ValueError(f"PDF extraction failed: {e}")
-        return text
+        return "\n".join(parts)
+
+    def process_text(self, raw_text: str) -> dict:
+        skills_result = self.skill_extractor.extract_skills(raw_text)
+        skills = [skill['skill'] for skill in skills_result['skills']]
+        return {
+            "raw_text": raw_text,
+            "skills": skills,
+            "skill_count": len(skills),
+            "text_length": len(raw_text),
+        }
     
     def process_resume(self, file_path: str) -> dict:
         """
@@ -27,22 +40,12 @@ class ResumeProcessor:
         PDF/Text → Clean text → Extract skills
         """
         # Extract text
-        if file_path.endswith('.pdf'):
+        if file_path.lower().endswith('.pdf'):
             raw_text = self.extract_text_from_pdf(file_path)
         else:
-            with open(file_path, 'r') as f:
+            with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
                 raw_text = f.read()
-        
-        # Extract skills
-        skills_result = self.skill_extractor.extract_skills(raw_text)
-        skills = [s['skill'] for s in skills_result['skills']]
-        
-        return {
-            "raw_text": raw_text,
-            "skills": skills,
-            "skill_count": len(skills),
-            "text_length": len(raw_text)
-        }
+        return self.process_text(raw_text)
 
 # Test
 if __name__ == "__main__":

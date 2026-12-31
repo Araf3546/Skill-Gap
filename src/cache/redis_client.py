@@ -44,7 +44,7 @@ class CacheClient:
             self._client = client
             self._available = True
             logger.info("Connected to Redis - caching enabled.")
-        except RedisError as e:
+        except (RedisError, ValueError) as e:
             logger.warning(f"Redis unavailable ({e}) - falling back to no-cache mode.")
             self._client = None
             self._available = False

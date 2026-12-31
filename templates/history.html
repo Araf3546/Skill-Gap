@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}History: SkillGap{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">History</h1>
+<div id="alert"></div>
+<div class="card mb-4">
+  <div class="card-header fw-semibold">Past analyses</div>
+  <div class="table-responsive"><table class="table align-middle mb-0">
+    <thead><tr><th>Date</th><th>Job</th><th>Company</th><th>Match</th><th>Gaps</th><th></th></tr></thead>
+    <tbody id="analyses-body"></tbody>
+  </table></div>
+</div>
+<div class="card">
+  <div class="card-header fw-semibold">Resume versions</div>
+  <div class="card-body">
+    <div class="table-responsive mb-3"><table class="table align-middle mb-0">
+      <thead><tr><th>Version</th><th>File</th><th>Skills</th><th>Date</th></tr></thead>
+      <tbody id="versions-body"></tbody>
+    </table></div>
+    <div id="compare-controls" class="row g-2 align-items-end d-none">
+      <div class="col-auto"><label class="form-label" for="from-select">From</label>
+        <select class="form-select" id="from-select"></select></div>
+      <div class="col-auto"><label class="form-label" for="to-select">To</label>
+        <select class="form-select" id="to-select"></select></div>
+      <div class="col-auto"><button class="btn btn-primary" id="compare-btn" type="button">Compare</button></div>
+    </div>
+    <div id="compare-result" class="mt-3"></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const alertBox = document.getElementById('alert');
+
+function renderAnalyses(items) {
+  const body = document.getElementById('analyses-body');
+  if (!items.length) {
+    body.replaceChildren(h('tr', {},
+      h('td', { colspan: 6, class: 'text-muted' }, 'No analyses yet.')));
+    return;
+  }
+  body.replaceChildren(...items.map((item) => h('tr', {},
+    h('td', {}, formatDate(item.created_at)),
+    h('td', {}, item.job_title),
+    h('td', {}, item.company || '-'),
+    h('td', {}, `${item.match_score}%`),
+    h('td', {}, item.gap_count),
+    h('td', {}, h('a', {
+      class: 'btn btn-sm btn-outline-primary',
+      href: `/results/${item.id}`,
+    }, 'Open')))));
+}
+
+function renderVersions(versions) {
+  const body = document.getElementById('versions-body');
+  if (!versions.length) {
+    body.replaceChildren(h('tr', {},
+      h('td', { colspan: 4, class: 'text-muted' }, 'No resume versions yet.')));
+    return;
+  }
+  body.replaceChildren(...versions.map((version) => h('tr', {},
+    h('td', {}, `v${version.version}`),
+    h('td', {}, version.file_name),
+    h('td', {}, version.skill_count),
+    h('td', {}, formatDate(version.created_at)))));
+  if (versions.length < 2) return;
+
+  const fromSelect = document.getElementById('from-select');
+  const toSelect = document.getElementById('to-select');
+  const options = () => versions.map((version) =>
+    h('option', { value: version.version }, `v${version.version} · ${version.file_name}`));
+  fromSelect.replaceChildren(...options());
+  toSelect.replaceChildren(...options());
+  fromSelect.value = versions[versions.length - 1].version;
+  toSelect.value = versions[0].version;
+  document.getElementById('compare-controls').classList.remove('d-none');
+}
+
+function skillColumn(title, skills, badgeClass) {
+  return h('div', { class: 'col-md-4' },
+    h('h3', { class: 'h6' }, `${title} (${skills.length})`),
+    skills.length
+      ? h('div', { class: 'd-flex flex-wrap gap-1' },
+          skills.map((skill) => h('span', { class: `badge text-bg-${badgeClass}` }, skill)))
+      : h('span', { class: 'text-muted' }, 'None'));
+}
+
+document.getElementById('compare-btn').addEventListener('click', async () => {
+  const from = document.getElementById('from-select').value;
+  const to = document.getElementById('to-select').value;
+  try {
+    const diff = await api(
+      `/api/history/compare?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+    );
+    document.getElementById('compare-result').replaceChildren(
+      h('div', { class: 'row g-3' },
+        skillColumn('Gained', diff.gained_skills, 'success'),
+        skillColumn('Lost', diff.lost_skills, 'danger'),
+        skillColumn('Unchanged', diff.common_skills, 'secondary')));
+  } catch (error) {
+    showAlert(alertBox, error.message);
+  }
+});
+
+Promise.all([api('/api/analyses'), api('/api/history')])
+  .then(([analyses, versions]) => {
+    renderAnalyses(analyses);
+    renderVersions(versions);
+  })
+  .catch((error) => showAlert(alertBox, error.message));
+</script>
+{% endblock %}

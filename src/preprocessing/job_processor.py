@@ -3,8 +3,8 @@ from src.preprocessing.text_cleaner import TextPreprocessor
 
 
 class JobProcessor:
-    def __init__(self):
-        self.skill_extractor = SkillExtractorPipeline()
+    def __init__(self, skill_extractor=None):
+        self.skill_extractor = skill_extractor or SkillExtractorPipeline()
         self.preprocessor = TextPreprocessor()
 
     def process_job_description(self, text: str) -> dict:

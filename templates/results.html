@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block title %}Results: SkillGap{% endblock %}
+{% block content %}
+<div id="alert"></div>
+<div id="result"><div class="text-center text-muted py-5"><span class="spinner-border"></span></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+const analysisId = {{ analysis_id|tojson }};
+const alertBox = document.getElementById('alert');
+const PRIORITY_CLASS = { CRITICAL: 'danger', IMPORTANT: 'warning', NICE_TO_HAVE: 'secondary' };
+const PRIORITY_LABEL = { CRITICAL: 'Critical', IMPORTANT: 'Important', NICE_TO_HAVE: 'Nice to have' };
+const scoreColor = (score) => score >= 70 ? 'success' : score >= 40 ? 'warning' : 'danger';
+
+function scoreCard(data) {
+  return h('div', { class: 'card mb-4' }, h('div', { class: 'card-body' },
+    h('div', { class: 'd-flex align-items-baseline gap-2 flex-wrap' },
+      h('span', { class: 'display-5 fw-bold' }, `${data.match_score}%`),
+      h('span', { class: 'text-muted' },
+        `${data.matched_skills.length} of ${data.job_skills.length} job skills matched`)),
+    h('div', { class: 'progress mt-2', style: 'height: 12px' },
+      h('div', { class: `progress-bar bg-${scoreColor(data.match_score)}`,
+                 style: `width: ${data.match_score}%` }))));
+}
+
+function gapsCard(data) {
+  if (!data.skill_gaps.length) {
+    return h('div', { class: 'alert alert-success' },
+      'No gaps: your resume covers every skill we detected in this job.');
+  }
+  const rows = data.skill_gaps.map((gap) => h('tr', {},
+    h('td', { class: 'fw-semibold' }, gap.skill),
+    h('td', {}, h('span', {
+      class: `badge text-bg-${PRIORITY_CLASS[gap.priority] || 'secondary'}`,
+    }, PRIORITY_LABEL[gap.priority] || gap.priority)),
+    h('td', {}, gap.courses.length
+      ? gap.courses.map((course) => h('div', {}, course.name,
+          h('span', { class: 'text-muted' }, ` (${course.platform})`)))
+      : h('span', { class: 'text-muted' }, 'No curated course yet')),
+    h('td', {}, gap.estimated_learning_time || '-')));
+  return h('div', { class: 'card mb-4' },
+    h('div', { class: 'card-header fw-semibold' }, 'Skill gaps, most important first'),
+    h('div', { class: 'table-responsive' },
+      h('table', { class: 'table align-middle mb-0' },
+        h('thead', {}, h('tr', {},
+          ['Skill', 'Priority', 'Suggested courses', 'Est. time'].map((title) =>
+            h('th', {}, title)))),
+        h('tbody', {}, rows))),
+    h('div', { class: 'card-footer text-muted' },
+      `Estimated effort for the listed courses: ${data.estimated_total_hours} hours`));
+}
+
+function matchedCard(data) {
+  return h('div', { class: 'card mb-4' }, h('div', { class: 'card-body' },
+    h('h2', { class: 'h5' }, 'Skills you already have'),
+    data.matched_skills.length
+      ? h('div', { class: 'd-flex flex-wrap gap-2' },
+          data.matched_skills.map((skill) =>
+            h('span', { class: 'badge text-bg-success' }, skill)))
+      : h('span', { class: 'text-muted' }, 'No direct matches yet.')));
+}
+
+function feedbackRow(versionId, skill, state, feedbackAlert) {
+  const yes = h('button', {
+    class: 'btn btn-sm btn-outline-success',
+    type: 'button',
+    title: 'Correct',
+    'aria-label': `Mark ${skill} as correct`,
+  }, '✓');
+  const no = h('button', {
+    class: 'btn btn-sm btn-outline-danger',
+    type: 'button',
+    title: 'Not a skill on my resume',
+    'aria-label': `Mark ${skill} as incorrect`,
+  }, '✗');
+  const mark = (value) => {
+    yes.classList.toggle('active', value === true);
+    no.classList.toggle('active', value === false);
+  };
+  mark(state);
+  for (const [button, value] of [[yes, true], [no, false]]) {
+    button.addEventListener('click', async () => {
+      try {
+        await api('/api/feedback', {
+          method: 'POST',
+          json: { version_id: versionId, skill, is_correct: value },
+        });
+        mark(value);
+        clearAlert(feedbackAlert);
+      } catch (error) {
+        showAlert(feedbackAlert, error.message);
+      }
+    });
+  }
+  return h('div', { class: 'd-flex align-items-center gap-2 border rounded bg-white px-2 py-1' },
+    h('span', {}, skill), yes, no);
+}
+
+function feedbackCard(data) {
+  const versionId = data.resume.version_id;
+  if (!versionId) return null;
+  const feedbackAlert = h('div', {});
+  return h('div', { class: 'card mb-4' }, h('div', { class: 'card-body' },
+    h('h2', { class: 'h5' }, 'Did we read your resume correctly?'),
+    h('p', { class: 'text-muted' },
+      'Mark detected skills as correct or incorrect to help improve extraction.'),
+    feedbackAlert,
+    h('div', { class: 'd-flex flex-wrap gap-2' },
+      data.resume.skills.map((skill) =>
+        feedbackRow(versionId, skill, data.feedback[skill], feedbackAlert)))));
+}
+
+function render(data) {
+  const result = document.getElementById('result');
+  result.replaceChildren(
+    h('div', { class: 'd-flex justify-content-between align-items-start flex-wrap gap-2 mb-3' },
+      h('div', {},
+        h('h1', { class: 'h3 mb-1' }, data.job.title),
+        h('div', { class: 'text-muted' },
+          `${data.job.company || 'Company not specified'} · ${formatDate(data.created_at)} · resume v${data.resume.version_number}`)),
+      h('a', { class: 'btn btn-outline-primary', href: '/analyze' }, 'New analysis')),
+    scoreCard(data), gapsCard(data), matchedCard(data), feedbackCard(data));
+}
+
+api(`/api/analyses/${analysisId}`)
+  .then(render)
+  .catch((error) => {
+    document.getElementById('result').replaceChildren();
+    showAlert(alertBox, error.message);
+  });
+</script>
+{% endblock %}

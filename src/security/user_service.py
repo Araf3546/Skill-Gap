@@ -37,9 +37,25 @@ class UserService:
     def authenticate(self, email: str, password: str) -> Optional[User]:
         email_hash = self._hash_email(email)
         user = User.query.filter_by(email_hash=email_hash).first()
-        if user and user.check_password(password):
+        if user and not user.is_banned and user.check_password(password):
             return user
         return None
+
+    def ban_user(self, user_id: int) -> User:
+        user = db.session.get(User, user_id)
+        if user is None:
+            raise ValueError("User not found")
+        user.is_banned = True
+        db.session.commit()
+        return user
+
+    def unban_user(self, user_id: int) -> User:
+        user = db.session.get(User, user_id)
+        if user is None:
+            raise ValueError("User not found")
+        user.is_banned = False
+        db.session.commit()
+        return user
 
     def get_decrypted_profile(self, user: User) -> dict:
         return {

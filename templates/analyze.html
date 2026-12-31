@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Analyze: SkillGap{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Analyze a job</h1>
+<div id="alert"></div>
+<form id="analyze-form">
+  <div class="row g-4">
+    <div class="col-md-6"><div class="card h-100"><div class="card-body">
+      <h2 class="h5">Your resume</h2>
+      <div class="mb-3">
+        <label class="form-label" for="resume_file">Upload (PDF or TXT, max 5 MB)</label>
+        <input class="form-control" id="resume_file" name="resume_file" type="file" accept=".pdf,.txt">
+        <div class="form-text">Text-based PDFs only. Uploading a file takes precedence over pasted text.</div>
+      </div>
+      <label class="form-label" for="resume_text">…or paste the text</label>
+      <textarea class="form-control" id="resume_text" name="resume_text" rows="10"></textarea>
+    </div></div></div>
+    <div class="col-md-6"><div class="card h-100"><div class="card-body">
+      <h2 class="h5">The job</h2>
+      <div class="row g-2 mb-3">
+        <div class="col-sm-6"><label class="form-label" for="job_title">Title (optional)</label>
+          <input class="form-control" id="job_title" name="job_title" maxlength="255"></div>
+        <div class="col-sm-6"><label class="form-label" for="company">Company (optional)</label>
+          <input class="form-control" id="company" name="company" maxlength="255"></div>
+      </div>
+      <label class="form-label" for="job_text">Job description</label>
+      <textarea class="form-control" id="job_text" name="job_text" rows="10" required></textarea>
+    </div></div></div>
+  </div>
+  <div class="d-flex align-items-center gap-3 mt-4">
+    <button class="btn btn-primary btn-lg" type="submit">Analyze</button>
+    <div id="busy-note" class="text-muted d-none">
+      <span class="spinner-border spinner-border-sm me-2"></span>
+      Analyzing… the first run after restart may take longer while models load.
+    </div>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+const form = document.getElementById('analyze-form');
+const alertBox = document.getElementById('alert');
+const busyNote = document.getElementById('busy-note');
+
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  clearAlert(alertBox);
+  const file = form.elements.resume_file.files[0];
+  if (file && file.size > 5 * 1024 * 1024) {
+    showAlert(alertBox, 'That file is larger than 5 MB.');
+    return;
+  }
+  if (!file && !form.elements.resume_text.value.trim()) {
+    showAlert(alertBox, 'Upload a resume or paste its text.');
+    return;
+  }
+  const button = form.querySelector('button[type=submit]');
+  setBusy(button, true, 'Analyzing…');
+  busyNote.classList.remove('d-none');
+  try {
+    const result = await api('/api/analyze', { method: 'POST', form: new FormData(form) });
+    window.location.href = `/results/${result.id}`;
+  } catch (error) {
+    showAlert(alertBox, error.message);
+    setBusy(button, false);
+    busyNote.classList.add('d-none');
+  }
+});
+</script>
+{% endblock %}

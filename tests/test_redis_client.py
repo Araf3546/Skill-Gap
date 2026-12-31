@@ -26,6 +26,13 @@ def test_cache_unreachable_url_degrades_gracefully():
     assert client.set("key", "value") is False
 
 
+def test_invalid_redis_url_degrades_gracefully():
+    client = CacheClient(redis_url="http://not-a-redis-url")
+    assert client.is_available is False
+    assert client.get("key") is None
+    assert client.set("key", "value") is False
+
+
 def test_skill_matcher_works_without_redis():
     from src.matching.skill_matcher import SkillMatcher
 

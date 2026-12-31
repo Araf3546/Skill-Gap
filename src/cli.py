@@ -11,7 +11,7 @@ Usage:
 import click
 import getpass
 from flask.cli import with_appcontext
-from src.database.models import Role
+from src.database.models import Analysis, Resume, ResumeVersion, Role, SkillFeedback, db
 from src.security.user_service import UserService
 
 
@@ -40,3 +40,20 @@ def create_admin():
 
 def register_cli(app):
     app.cli.add_command(create_admin)
+    app.cli.add_command(create_indexes)
+
+
+@click.command("create-indexes")
+@with_appcontext
+def create_indexes():
+    """Create missing performance indexes without dropping or rewriting tables."""
+    tables = (
+        Resume.__table__,
+        ResumeVersion.__table__,
+        SkillFeedback.__table__,
+        Analysis.__table__,
+    )
+    for table in tables:
+        for index in table.indexes:
+            index.create(bind=db.engine, checkfirst=True)
+    click.echo("Performance indexes are present.")

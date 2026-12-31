@@ -1,5 +1,13 @@
+import os
 from pathlib import Path
 import sys
+
+import pytest
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("RUN_SLOW") != "1",
+    reason="Loads spaCy and sentence-transformer models; run with RUN_SLOW=1.",
+)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 

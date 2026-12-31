@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}Profile: SkillGap{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Profile</h1>
+<div id="alert"></div>
+<div class="row g-4">
+  <div class="col-md-6"><div class="card h-100"><div class="card-body">
+    <h2 class="h5">Your details</h2>
+    <p class="text-muted" id="identity-line"></p>
+    <form id="profile-form">
+      <div class="mb-3"><label class="form-label" for="name">Name</label>
+        <input class="form-control" id="name" name="name" maxlength="60"></div>
+      <div class="mb-3"><label class="form-label" for="contact">Contact</label>
+        <input class="form-control" id="contact" name="contact" maxlength="40"></div>
+      <button class="btn btn-primary" type="submit">Save</button>
+    </form>
+  </div></div></div>
+  <div class="col-md-6"><div class="card h-100"><div class="card-body" id="twofa-card"></div></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const alertBox = document.getElementById('alert');
+const profileForm = document.getElementById('profile-form');
+const twofaCard = document.getElementById('twofa-card');
+
+function renderTwoFactor(enabled) {
+  const title = h('h2', { class: 'h5' }, 'Two-factor authentication');
+  if (enabled) {
+    twofaCard.replaceChildren(title, h('span', { class: 'badge text-bg-success' }, 'Enabled'));
+    return;
+  }
+  const start = h('button', {
+    class: 'btn btn-outline-primary',
+    type: 'button',
+  }, 'Set up 2FA');
+  start.addEventListener('click', async () => {
+    setBusy(start, true);
+    try {
+      showSetup(await api('/auth/setup-2fa', { method: 'POST' }));
+    } catch (error) {
+      showAlert(alertBox, error.message);
+      setBusy(start, false);
+    }
+  });
+  twofaCard.replaceChildren(
+    title,
+    h('p', { class: 'text-muted' }, 'Add a second login step using an authenticator app.'),
+    start,
+  );
+}
+
+function showSetup(setup) {
+  const input = h('input', {
+    class: 'form-control',
+    inputmode: 'numeric',
+    maxlength: 6,
+    placeholder: '6-digit code',
+    autocomplete: 'one-time-code',
+  });
+  const confirm = h('button', {
+    class: 'btn btn-primary',
+    type: 'button',
+  }, 'Confirm and enable');
+  confirm.addEventListener('click', async () => {
+    setBusy(confirm, true);
+    try {
+      await api('/auth/confirm-2fa', { method: 'POST', json: { code: input.value } });
+      showAlert(alertBox, 'Two-factor authentication is now on.', 'success');
+      renderTwoFactor(true);
+    } catch (error) {
+      showAlert(alertBox, error.message);
+      setBusy(confirm, false);
+    }
+  });
+  twofaCard.replaceChildren(
+    h('h2', { class: 'h5' }, 'Scan with your authenticator app'),
+    h('img', {
+      src: `data:image/png;base64,${setup.qr_code_base64}`,
+      alt: '2FA QR code',
+      class: 'img-fluid mb-2',
+      width: 200,
+    }),
+    h('p', { class: 'small text-muted' },
+      'Can’t scan? Enter this key manually: ', h('code', {}, setup.secret)),
+    h('div', { class: 'input-group' }, input, confirm),
+  );
+}
+
+profileForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = profileForm.querySelector('button[type=submit]');
+  setBusy(button, true, 'Saving…');
+  try {
+    await api('/auth/profile', {
+      method: 'PUT',
+      json: {
+        name: profileForm.elements.name.value,
+        contact: profileForm.elements.contact.value,
+      },
+    });
+    showAlert(alertBox, 'Profile updated.', 'success');
+  } catch (error) {
+    showAlert(alertBox, error.message);
+  } finally {
+    setBusy(button, false);
+  }
+});
+
+api('/auth/profile')
+  .then((profile) => {
+    document.getElementById('identity-line').textContent =
+      `${profile.email} · ${profile.role}`;
+    profileForm.elements.name.value = profile.name || '';
+    profileForm.elements.contact.value = profile.contact || '';
+    renderTwoFactor(profile.is_2fa_enabled);
+  })
+  .catch((error) => showAlert(alertBox, error.message));
+</script>
+{% endblock %}

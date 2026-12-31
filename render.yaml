@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: skillgap-web
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: FLASK_APP
+        value: app
+      - key: FLASK_ENV
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: FERNET_KEY
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: skillgap-db
+          property: connectionString
+      - key: REDIS_URL
+        sync: false
+
+databases:
+  - name: skillgap-db
+    plan: free
+    databaseName: skillgap
+    user: skillgap_user
+    postgresMajorVersion: "16"

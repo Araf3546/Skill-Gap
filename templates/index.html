@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="text-center py-5">
+  <h1 class="display-5 fw-bold">Know what's missing before you apply.</h1>
+  <p class="lead text-muted mx-auto" style="max-width: 40rem">
+    Add your resume and a job description to see skill gaps, priorities, and learning suggestions.
+  </p>
+  {% if current_user.is_authenticated %}
+  <a class="btn btn-primary btn-lg" href="{{ url_for('main.analyze_page') }}">Analyze a job</a>
+  {% else %}
+  <a class="btn btn-primary btn-lg me-2" href="{{ url_for('main.register_page') }}">Get started</a>
+  <a class="btn btn-outline-secondary btn-lg" href="{{ url_for('main.login_page') }}">Log in</a>
+  {% endif %}
+</div>
+<div class="row g-3 text-center">
+  <div class="col-md-4"><div class="card h-100"><div class="card-body">
+    <h2 class="h5">1. Add your resume</h2><p class="text-muted mb-0">Upload a text-based PDF or TXT, or paste text.</p>
+  </div></div></div>
+  <div class="col-md-4"><div class="card h-100"><div class="card-body">
+    <h2 class="h5">2. Paste the job</h2><p class="text-muted mb-0">We extract the skills requested for the role.</p>
+  </div></div></div>
+  <div class="col-md-4"><div class="card h-100"><div class="card-body">
+    <h2 class="h5">3. Close the gaps</h2><p class="text-muted mb-0">Review match scores, skill gaps and course suggestions.</p>
+  </div></div></div>
+</div>
+{% endblock %}

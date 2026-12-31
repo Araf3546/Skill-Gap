@@ -13,6 +13,10 @@ except Exception:  # pragma: no cover - optional dependency fallback
 
 from src.cache.redis_client import cache
 
+
+EMBEDDING_TTL = 30 * 24 * 3600
+
+
 class SkillMatcher:
     def __init__(self):
         self.model = None
@@ -25,19 +29,48 @@ class SkillMatcher:
                 self.model = None
                 self.fallback_mode = True
     
+    @staticmethod
+    def _cache_key(skill: str) -> str:
+        normalized = skill.lower().strip().encode('utf-8')
+        return f"embedding:{hashlib.sha256(normalized).hexdigest()}"
+
     def get_skill_embedding(self, skill: str) -> Any:
-        """Convert skill to vector"""
         if self.fallback_mode or self.model is None:
             return skill
 
-        cache_key = f"embedding:{hashlib.sha256(skill.lower().strip().encode()).hexdigest()}"
+        cache_key = self._cache_key(skill)
         cached = cache.get(cache_key)
         if cached is not None and np is not None:
             return np.array(cached)
 
         embedding = self.model.encode(skill, convert_to_tensor=False)
-        cache.set(cache_key, embedding.tolist(), ttl_seconds=30 * 24 * 3600)
+        cache.set(cache_key, embedding.tolist(), ttl_seconds=EMBEDDING_TTL)
         return embedding
+
+    def get_embeddings(self, skills: list) -> np.ndarray:
+        """Use Redis hits and encode all missing skills in a single model call."""
+        vectors = [None] * len(skills)
+        missing_indices = []
+        for index, skill in enumerate(skills):
+            cached = cache.get(self._cache_key(skill))
+            if cached is None:
+                missing_indices.append(index)
+            else:
+                vectors[index] = np.asarray(cached)
+
+        if missing_indices:
+            encoded = self.model.encode(
+                [skills[index] for index in missing_indices],
+                convert_to_tensor=False,
+            )
+            for index, vector in zip(missing_indices, encoded):
+                vectors[index] = vector
+                cache.set(
+                    self._cache_key(skills[index]),
+                    vector.tolist(),
+                    ttl_seconds=EMBEDDING_TTL,
+                )
+        return np.vstack(vectors)
 
     def _normalize_skill(self, skill: str) -> str:
         return re.sub(r"[^a-z0-9\+\#]+", " ", skill.lower()).strip()
@@ -75,26 +108,35 @@ class SkillMatcher:
         Match resume skills to job requirements
         threshold: minimum similarity to count as match (0-1)
         """
-        matched = []
-        missing = []
-        
-        for job_skill in job_skills:
-            best_match = None
-            best_score = 0
-            
-            # Find best matching resume skill
-            for resume_skill in resume_skills:
-                score = self.calculate_similarity(resume_skill, job_skill)
-                if score > best_score:
-                    best_score = score
-                    best_match = resume_skill
-            
-            # If match above threshold, add to matched
+        matched, missing = [], []
+        similarities = None
+        if resume_skills and job_skills:
+            if not self.fallback_mode and self.model is not None:
+                similarities = cosine_similarity(
+                    self.get_embeddings(job_skills),
+                    self.get_embeddings(resume_skills),
+                )
+
+        for index, job_skill in enumerate(job_skills):
+            best_match, best_score = None, 0.0
+            if resume_skills and (self.fallback_mode or self.model is None):
+                scores = [
+                    self._fallback_similarity(job_skill, resume_skill)
+                    for resume_skill in resume_skills
+                ]
+                best_index = max(range(len(scores)), key=scores.__getitem__)
+                best_score = scores[best_index]
+                best_match = resume_skills[best_index]
+            elif similarities is not None:
+                best_index = int(np.argmax(similarities[index]))
+                best_score = float(similarities[index][best_index])
+                best_match = resume_skills[best_index]
+
             if best_score >= threshold:
                 matched.append({
                     "job_skill": job_skill,
                     "resume_skill": best_match,
-                    "similarity": float(best_score)
+                    "similarity": best_score,
                 })
             else:
                 missing.append(job_skill)

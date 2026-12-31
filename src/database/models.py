@@ -5,7 +5,20 @@ import this one instead: `from src.database.models import db`.
 """
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import UserMixin
-from sqlalchemy import Column, Integer, String, Text, Float, DateTime, ForeignKey, JSON, Boolean, Enum as SqlEnum
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    Enum as SqlEnum,
+    Float,
+    ForeignKey,
+    Integer,
+    JSON,
+    String,
+    Text,
+    inspect,
+    text,
+)
 from datetime import datetime
 import bcrypt
 import enum
@@ -66,7 +79,8 @@ class Resume(db.Model):
     __tablename__ = 'resumes'
 
     id = Column(Integer, primary_key=True)
-    user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False, index=True)
+    resume_version_id = Column(Integer, ForeignKey('resume_versions.id'), nullable=True, index=True)
     file_name = Column(String(255), nullable=False)
     file_path = Column(Text)
     raw_text = Column(Text)
@@ -74,6 +88,7 @@ class Resume(db.Model):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     user = db.relationship("User", back_populates="resumes")
+    version = db.relationship("ResumeVersion", back_populates="resumes")
     analyses = db.relationship("Analysis", back_populates="resume", cascade="all, delete-orphan")
 
     def __repr__(self):
@@ -102,8 +117,8 @@ class Analysis(db.Model):
     __tablename__ = 'analyses'
 
     id = Column(Integer, primary_key=True)
-    resume_id = Column(Integer, ForeignKey('resumes.id'), nullable=False)
-    job_description_id = Column(Integer, ForeignKey('job_descriptions.id'), nullable=False)
+    resume_id = Column(Integer, ForeignKey('resumes.id'), nullable=False, index=True)
+    job_description_id = Column(Integer, ForeignKey('job_descriptions.id'), nullable=False, index=True)
 
     match_score = Column(Float)
     matched_skills = Column(JSON)
@@ -144,13 +159,14 @@ class ResumeVersion(db.Model):
     __tablename__ = 'resume_versions'
 
     id = Column(Integer, primary_key=True)
-    user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False, index=True)
     version_number = Column(Integer, nullable=False)
     file_name = Column(String(255), nullable=False)
     extracted_skills = Column(JSON, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     user = db.relationship("User", back_populates="resume_versions")
+    resumes = db.relationship("Resume", back_populates="version")
     feedback_entries = db.relationship("SkillFeedback", back_populates="resume_version", cascade="all, delete-orphan")
 
     def __repr__(self):
@@ -162,9 +178,9 @@ class SkillFeedback(db.Model):
     __tablename__ = 'skill_feedback'
 
     id = Column(Integer, primary_key=True)
-    user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False, index=True)
     resume_version_id = Column(Integer, ForeignKey('resume_versions.id'), nullable=False)
-    skill_name = Column(String(100), nullable=False)
+    skill_name = Column(String(100), nullable=False, index=True)
     is_correct = Column(Boolean, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
@@ -173,3 +189,17 @@ class SkillFeedback(db.Model):
 
     def __repr__(self):
         return f"<SkillFeedback(skill='{self.skill_name}', correct={self.is_correct})>"
+
+
+def ensure_resume_version_column():
+    """Add the optional version link to databases created before this feature."""
+    inspector = inspect(db.engine)
+    if 'resumes' not in inspector.get_table_names():
+        return
+    columns = {column['name'] for column in inspector.get_columns('resumes')}
+    if 'resume_version_id' not in columns:
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                'ALTER TABLE resumes ADD COLUMN resume_version_id '
+                'INTEGER REFERENCES resume_versions(id)'
+            ))

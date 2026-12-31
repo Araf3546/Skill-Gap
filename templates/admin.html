@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Admin: SkillGap{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Admin</h1>
+<div id="alert"></div>
+<div class="card mb-4">
+  <div class="card-header fw-semibold">Users</div>
+  <div class="table-responsive"><table class="table align-middle mb-0">
+    <thead><tr><th>ID</th><th>Role</th><th>Status</th><th></th></tr></thead>
+    <tbody id="users-body"></tbody>
+  </table></div>
+</div>
+<div class="card">
+  <div class="card-header fw-semibold">Skill extraction accuracy</div>
+  <div class="table-responsive"><table class="table align-middle mb-0">
+    <thead><tr><th>Skill</th><th>Responses</th><th>Marked wrong</th><th>Accuracy</th></tr></thead>
+    <tbody id="report-body"></tbody>
+  </table></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const myId = {{ current_user.id|tojson }};
+const alertBox = document.getElementById('alert');
+
+async function toggleBan(user) {
+  const action = user.is_banned ? 'unban' : 'ban';
+  try {
+    await api(`/auth/admin/users/${user.id}/${action}`, { method: 'POST' });
+    await loadUsers();
+  } catch (error) {
+    showAlert(alertBox, error.message);
+  }
+}
+
+async function loadUsers() {
+  const users = await api('/auth/admin/users');
+  document.getElementById('users-body').replaceChildren(...users.map((user) => {
+    const action = user.id === myId
+      ? h('span', { class: 'text-muted' }, 'you')
+      : h('button', {
+          class: `btn btn-sm btn-outline-${user.is_banned ? 'success' : 'danger'}`,
+          type: 'button',
+          onclick: () => toggleBan(user),
+        }, user.is_banned ? 'Unban' : 'Ban');
+    return h('tr', {},
+      h('td', {}, user.id),
+      h('td', {}, user.role),
+      h('td', {}, h('span', {
+        class: `badge text-bg-${user.is_banned ? 'danger' : 'success'}`,
+      }, user.is_banned ? 'Banned' : 'Active')),
+      h('td', {}, action));
+  }));
+}
+
+async function loadReport() {
+  const rows = await api('/api/admin/feedback-report');
+  const body = document.getElementById('report-body');
+  if (!rows.length) {
+    body.replaceChildren(h('tr', {},
+      h('td', { colspan: 4, class: 'text-muted' }, 'No feedback yet.')));
+    return;
+  }
+  body.replaceChildren(...rows.map((row) => h('tr', {},
+    h('td', {}, row.skill),
+    h('td', {}, row.total_feedback),
+    h('td', {}, row.incorrect_count),
+    h('td', {}, `${row.accuracy_pct}%`))));
+}
+
+Promise.all([loadUsers(), loadReport()])
+  .catch((error) => showAlert(alertBox, error.message));
+</script>
+{% endblock %}
